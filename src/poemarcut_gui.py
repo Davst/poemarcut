@@ -483,6 +483,19 @@ class PoEMarcutGUI(QMainWindow):
         leftthird_layout.addWidget(logic_settings_header, row_idx, 0, 1, 2)
         row_idx += 1
 
+        merchant_label = QLabel("Merchant only")
+        merchant_label.setToolTip(settings.LogicSettings.model_fields["merchant_only"].description or "")
+        self.merchant_only_cb = QCheckBox()
+        self.merchant_only_cb.setAccessibleName(merchant_label.text())
+        self.merchant_only_cb.setToolTip(merchant_label.toolTip())
+        self.merchant_only_cb.setChecked(logic_settings.merchant_only)
+        self.merchant_only_cb.stateChanged.connect(
+            partial(self.process_qcb, "Logic", "merchant_only", self.merchant_only_cb)
+        )
+        leftthird_layout.addWidget(merchant_label, row_idx, 0)
+        leftthird_layout.addWidget(self.merchant_only_cb, row_idx, 1)
+        row_idx += 1
+
         # discount percent field
         af_setting_label: QLabel = QLabel("Discount %")
         af_field_info = logic_settings.__class__.model_fields.get("discount_percent")
@@ -1287,6 +1300,9 @@ class PoEMarcutGUI(QMainWindow):
         elif setting == "enter_after_calcprice":
             with QSignalBlocker(self.enter_after_cb):
                 self.enter_after_cb.setChecked(bool(value))
+        elif setting == "merchant_only":
+            with QSignalBlocker(self.merchant_only_cb):
+                self.merchant_only_cb.setChecked(bool(value))
 
     def _handle_gui_setting(self, setting: str, value: object) -> None:
         """Update GUI-related widgets when settings change.
