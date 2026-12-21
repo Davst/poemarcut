@@ -18,6 +18,8 @@ Instead, PoEMarcut does the math for you in quickly adjusting item prices downwa
    
 Press `F6` (default) to disable hotkeys if desired. Hotkeys can be toggled from the GUI.
 
+On Windows, turn on **Merchant only** in Logic settings to limit pricing hotkeys to the English Merchant panel. PoEMarcut checks the title when you press a pricing key. If the title is hidden or unreadable, it skips the action. The stop key still works anywhere in the game.
+
 The new price is always rounded down (decimal is truncated), to ensure the price is always reduced, even when the existing price is `2` (which will become `1` unless configured otherwise).
 
 An existing price of `1` will be changed into the next lowest currency if configured.

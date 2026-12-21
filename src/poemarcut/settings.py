@@ -73,6 +73,11 @@ class KeySettings(BaseModel):
 class LogicSettings(BaseModel):
     """Logic and calculation settings for price adjustments."""
 
+    merchant_only: bool = Field(
+        default=False,
+        description="Only use pricing hotkeys while the English Merchant title is visible on Windows.",
+    )
+
     # User-facing value: discount percent (0-100). Stored in YAML as percent for clarity.
     discount_percent: int = Field(
         default=10,
