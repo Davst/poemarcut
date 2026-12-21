@@ -20,6 +20,7 @@ from poemarcut.logic import (
     compute_discounted_price_and_actual,
     convert_and_compute_price,
 )
+from poemarcut.merchant import merchant_visible
 
 # pydirectinput uses Windows-only APIs at import-time; import only on Windows
 pydirectinput: Any | None = None
@@ -355,6 +356,14 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
         rightclick_key = _get_binding("rightclick_key")
         calcprice_key = _get_binding("calcprice_key")
         enter_key = _get_binding("enter_key")
+        if settings_manager.settings.logic.merchant_only:
+            pricing_keys = (copyitem_key, rightclick_key, calcprice_key, enter_key)
+            pricing_key = any(binding and binding_matches(key, binding) for binding in pricing_keys)
+            if pricing_key and not merchant_visible():
+                with _state_lock:
+                    _last_price, _last_type = None, None
+                return True
+
         stop_key = _get_binding("stop_key")
 
         protected = settings_manager.settings.logic.duplicate_protection
