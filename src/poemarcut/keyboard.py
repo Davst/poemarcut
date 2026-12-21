@@ -1,6 +1,7 @@
 """Keyboard event handling for PoEMarcut."""
 
 import contextlib
+import ctypes
 import logging
 import platform
 import time
@@ -46,6 +47,13 @@ _parsed_keys_lock = Lock()
 # Keep caches as mutable dicts so we can update in-place (avoid global rebind).
 _cached_key_strs: dict[str, str] = {}
 _parsed_keys: dict[str, tuple[str, Any]] = {}
+
+
+def _clipboard_sequence() -> int | None:
+    """Detect a failed Ctrl+C even if the clipboard still contains a valid item."""
+    if platform.system() == "Windows":
+        return ctypes.windll.user32.GetClipboardSequenceNumber()
+    return None
 
 
 def _match_char(event_key: Key | KeyCode | None, char: str) -> bool:
@@ -161,18 +169,17 @@ class KeyboardListenerManager:
                     force = True
             elif shifts and settings.settings_manager.settings.logic.duplicate_protection:
                 # Wait for Shift release so PoE receives plain Ctrl+C.
-                copy_key = settings.settings_manager.settings.keys.copyitem_key
-                with contextlib.suppress(ValueError):
-                    binding = keyorkeycode_from_str(copy_key)
-                    candidate = key
-                    # Shift can turn a bound "g" into "G". Replay the configured letter.
-                    char = key.char if isinstance(key, KeyCode) else None
-                    if binding[0] == "char" and char and char.casefold() == binding[1].casefold():
-                        candidate = KeyCode.from_char(binding[1])
-                    if binding_matches(candidate, binding) and is_poe_game_window():
-                        deferred = candidate
-                        _guard.clear_copy()
-                        return True
+                keys = settings.settings_manager.settings.keys
+                for name in (keys.copyitem_key, keys.rightclick_key):
+                    with contextlib.suppress(ValueError):
+                        binding = keyorkeycode_from_str(name)
+                        candidate = key
+                        char = key.char if isinstance(key, KeyCode) else None
+                        if binding[0] == "char" and char and char.casefold() == binding[1].casefold():
+                            candidate = KeyCode.from_char(binding[1])
+                        if binding_matches(candidate, binding) and is_poe_game_window():
+                            deferred = candidate
+                            return True
             should_continue = on_release(key=key, force=force, notify=notify)
             if not should_continue and on_stop is not None:
                 # Let on_stop exceptions propagate so they're visible to callers.
@@ -364,35 +371,44 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
             if notify:
                 notify(message)
 
-        copy_name = key_strs["copyitem_key"].upper()
-        duplicate_message = f"Already repriced. Shift+{copy_name} to override once."
+        copying = copyitem_key is not None and binding_matches(key, copyitem_key)
+        opening = rightclick_key is not None and binding_matches(key, rightclick_key)
+        calculating = calcprice_key is not None and binding_matches(key, calcprice_key)
+        if protected and key == Key.esc and not (copying or opening or calculating):
+            _guard.clear_copy()
+            with _state_lock:
+                _last_price, _last_type = None, None
+        open_name = key_strs["rightclick_key"].upper()
+        duplicate_message = f"Already repriced. Shift+{open_name} to override once."
         if not protected or (_guard.pending and _guard.pending[:2] != (game, league)):
             _guard.clear_copy()
 
-        if protected and not _guard.pending and any(
-            binding and binding_matches(key, binding) for binding in (rightclick_key, calcprice_key)
-        ):
-            notice(duplicate_message if _guard.duplicate else f"Copy a priced item with {copy_name} first.")
+        if protected and opening and _guard.opened:
+            return True
+        if protected and calculating and not _guard.pending:
+            notice(duplicate_message if _guard.duplicate else f"Open a priced item with {open_name} first.")
             return True
 
-        if (
-            copyitem_key is not None
-            and isinstance(key, (Key, KeyCode))
-            and binding_matches(event_key=key, binding=copyitem_key)
-        ):
+        if copying or (protected and opening):
+            # Keep a Shift+F1 override only if F2 copies the very same listing.
+            previous = _guard.pending if opening else None
             _guard.clear_copy()
             with _state_lock:
                 _last_price, _last_type = None, None
             logger.info("Attempting to extract price and currency type from hovered item.")
             # Former "advanced item copy" ctrl+alt+c is now standard on ctrl+c on both PoE1 and PoE2.
             # Send ctrl+c to copy hovered item text to clipboard
+            sequence = _clipboard_sequence() if protected else None
             pyautogui.hotkey("ctrl", "c")
+            if sequence is not None and sequence == _clipboard_sequence():
+                notice("Item wasn't copied. Hover the item and try again.")
+                return True
 
             text = pyperclip.paste()
             item = Item.from_text(text=text)
             if protected:
                 if not item or not item.note or not item.note.price or not item.note.currency:
-                    notice(f"No price found. Copy again with {copy_name}.")
+                    notice("No price found. Hover a priced item and try again.")
                     return True
                 _guard.prepare(
                     game,
@@ -402,11 +418,12 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
                     price=item.note.price,
                     currency=item.note.currency,
                     force=force,
+                    previous=previous,
                 )
                 if _guard.duplicate:
                     notice(duplicate_message)
                     return True
-                if force:
+                if force and copying:
                     notice("Override ready for one price change.")
             if item is not None and item.note is not None:
                 logger.info(
@@ -425,12 +442,9 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
             with _state_lock:
                 _last_price, _last_type = price, cur_type
 
-        if (
-            rightclick_key is not None
-            and isinstance(key, (Key, KeyCode))
-            and binding_matches(event_key=key, binding=rightclick_key)
-        ):
-            if protected and _guard.opened:
+        if opening:
+            if protected and not is_poe_game_window():
+                _guard.clear_copy()
                 return True
             logger.info("Attempting to open price dialog with right click.")
             # Right click to open price dialog
@@ -442,11 +456,7 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
 
             _guard.opened = protected
 
-        elif (
-            calcprice_key is not None
-            and isinstance(key, (Key, KeyCode))
-            and binding_matches(event_key=key, binding=calcprice_key)
-        ):
+        elif calculating:
             logger.info("Attempting to calculate discounted price and update clipboard and price dialog.")
             # Copy (pre-selected) price to the clipboard
             # use pyautogui because it sends keys faster
@@ -644,7 +654,7 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
             finally:
                 if protected and _guard.pending:
                     _guard.clear_copy()
-                    notice(f"Price unchanged. Copy again with {copy_name}.")
+                    notice(f"Price unchanged. Try again with {open_name}.")
                 # Clear persisted price/type since it was processed and is no longer valid.
                 with _state_lock:
                     _last_price, _last_type = None, None

@@ -56,7 +56,16 @@ class DuplicateGuard:
         self.opened = self.duplicate = self.confirm = False
 
     def prepare(
-        self, game: int, league: str, text: str, minutes: int, *, price: int, currency: str, force: bool
+        self,
+        game: int,
+        league: str,
+        text: str,
+        minutes: int,
+        *,
+        price: int,
+        currency: str,
+        force: bool,
+        previous: tuple[int, str, bytes, int, str] | None = None,
     ) -> None:
         self.clear_copy()
         now = time.time()
@@ -68,7 +77,7 @@ class DuplicateGuard:
             line.strip() for line in text.splitlines() if line.strip() and not line.strip().lower().startswith("note:")
         )
         key = (game, league, sha256(body.encode()).digest(), price, currency)
-        self.duplicate = not force and _fingerprint(*key) in self.recent
+        self.duplicate = not force and key != previous and _fingerprint(*key) in self.recent
         if not self.duplicate:
             self.pending = key
 
@@ -78,6 +87,7 @@ class DuplicateGuard:
             key = _fingerprint(game, league, body, price, currency or original_currency)
             self.recent[key] = time.time()
             self.pending = None
+            self.opened = False
             self.duplicate = True
             self.confirm = manual
             self._save()

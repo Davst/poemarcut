@@ -568,7 +568,7 @@ class PoEMarcutGUI(QMainWindow):
         duplicate_label = QLabel("Prevent duplicates")
         self.duplicate_cb = QCheckBox()
         self.duplicate_cb.setAccessibleName(duplicate_label.text())
-        self.duplicate_cb.setToolTip("Copy each item first. Shift + copy key overrides a match once.")
+        self.duplicate_cb.setToolTip("Check the item before opening its price dialog. Hold Shift with the right-click key to override once.")
         duplicate_label.setToolTip(self.duplicate_cb.toolTip())
         self.duplicate_cb.setChecked(logic_settings.duplicate_protection)
         self.duplicate_cb.stateChanged.connect(
