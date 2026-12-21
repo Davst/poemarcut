@@ -170,8 +170,8 @@ class PoEMarcutGUI(QMainWindow):
 
     # Emitted when background currency fetch completes (dict with 'success' and 'lines' or 'error' keys)
     currency_data_ready = pyqtSignal(object)
-    # Emitted when keyboard listener stops itself (e.g. stop_key pressed)
-    hotkeys_listener_stopped = pyqtSignal()
+    # Forward hotkey changes from the listener to the GUI thread.
+    hotkeys_changed = pyqtSignal(bool)
     price_notice = pyqtSignal(str)
     # Emitted when a GitHub update check completes: (version: str|None)
     # A non-None version indicates an update is available.
@@ -243,7 +243,7 @@ class PoEMarcutGUI(QMainWindow):
         self._persist_scheduled = False
 
         # Signal used to update the UI from a background thread
-        self.hotkeys_listener_stopped.connect(self._on_hotkeys_listener_stopped)
+        self.hotkeys_changed.connect(self._set_hotkeys_ui_state)
         self.price_notice.connect(self._show_price_notice)
 
         # Connect signals before starting deferred background work.
@@ -328,7 +328,8 @@ class PoEMarcutGUI(QMainWindow):
         self.settings_button.clicked.connect(self.toggle_settings_window)
         main_layout.addWidget(self.settings_button, 5, 0, 1, 1)
 
-        self.hotkeys_enabled: bool = False  # State for hotkeys button
+        self.hotkeys_enabled = False
+        self._listener_started = False
 
         self.hotkeys_button: QPushButton = QPushButton("Enable hotkeys")
         self.hotkeys_button.clicked.connect(self.toggle_hotkeys)
@@ -463,6 +464,8 @@ class PoEMarcutGUI(QMainWindow):
         for field_name, field_value in keys_settings:
             field_info = keys_settings.__class__.model_fields[field_name]
             setting_label: QLabel = QLabel(f"{field_name}:".replace("_", " "))
+            if field_name == "stop_key":
+                setting_label.setText("Toggle hotkeys")
             setting_label.setToolTip(field_info.description or "")
 
             lineedit: QLineEdit = QLineEdit(str(field_value))
@@ -1649,54 +1652,20 @@ class PoEMarcutGUI(QMainWindow):
         self._toast_timer.start(1800)
 
     def toggle_hotkeys(self) -> None:
-        """Enable or disable the keyboard hotkeys listener.
+        """Start the listener once so the toggle key also works while paused."""
+        if self._listener_started:
+            self._set_hotkeys_ui_state(keyboard.toggle_pricing())
+            return
+        try:
+            listener = keyboard.start_listener(blocking=False, on_toggle=self.hotkeys_changed.emit, notify=self.price_notice.emit)
+        except (RuntimeError, OSError):
+            logger.exception("Failed to start hotkeys listener.")
+            return
+        if listener is not None:
+            self._listener_started = True
+            self._set_hotkeys_ui_state(True)
 
-        Returns:
-            None
-
-        """
-        if not self.hotkeys_enabled:
-            try:
-                listener = keyboard.start_listener(
-                    blocking=False,
-                    on_stop=self._notify_hotkeys_listener_stopped,
-                    notify=self.price_notice.emit,
-                )
-            except (RuntimeError, OSError):
-                logger.exception("Failed to start hotkeys listener.")
-                return
-
-            if listener is None:
-                logger.warning("Hotkeys listener did not start (blocking returned None).")
-                return
-
-            self._set_hotkeys_ui_state(enabled=True)
-        else:
-            try:
-                keyboard.stop_listener()
-            except (RuntimeError, OSError):
-                logger.exception("Failed to stop hotkeys listener.")
-            self._set_hotkeys_ui_state(enabled=False)
-
-    def _notify_hotkeys_listener_stopped(self) -> None:
-        """Notify the GUI thread that the listener has stopped itself.
-
-        Returns:
-            None
-
-        """
-        self.hotkeys_listener_stopped.emit()
-
-    def _on_hotkeys_listener_stopped(self) -> None:
-        """Update button and indicator when listener exits from stop_key.
-
-        Returns:
-            None
-
-        """
-        self._set_hotkeys_ui_state(enabled=False)
-
-    def _set_hotkeys_ui_state(self, *, enabled: bool) -> None:
+    def _set_hotkeys_ui_state(self, enabled: bool) -> None:
         """Set hotkeys button text and indicator to match listener state.
 
         Args:
