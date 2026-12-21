@@ -45,6 +45,8 @@ Download from [Github Releases](https://github.com/cdrg/poemarcut/releases/lates
 Alternatively [run the source from the command line](https://github.com/cdrg/poemarcut#running-from-the-command-line) with python.
 
 ## Settings
+Minimize and Close both send the app to the system tray by default. Change either option in GUI settings. Choose **Quit** from the tray menu to exit.
+
 Settings such as hotkeys, price adjustment percentage, leagues, etc can be edited in the GUI and are stored in `settings.yaml`.
 
 `settings.yaml` is created with defaults if it doesn't exist at start.
