@@ -241,6 +241,8 @@ class PoEMarcutGUI(QMainWindow):
         # and to allow batching/debouncing writes.
         self._settings_cache = self.settings_manager.settings
         self._persist_scheduled = False
+        self._quitting = False
+        self._sync_tray()
 
         # Signal used to update the UI from a background thread
         self.hotkeys_listener_stopped.connect(self._on_hotkeys_listener_stopped)
@@ -628,27 +630,18 @@ class PoEMarcutGUI(QMainWindow):
         leftthird_layout.addWidget(self.always_on_top_cb, row_idx, 1)
         row_idx += 1
 
-        # minimize to tray field
-        minimize_to_tray_label: QLabel = QLabel("Minimize to tray")
-        minimize_to_tray_field_info = gui_settings.__class__.model_fields["minimize_to_tray"]
-        minimize_to_tray_label.setToolTip(minimize_to_tray_field_info.description or "")
-        self.minimize_to_tray_cb: QCheckBox = QCheckBox()
-        self.minimize_to_tray_cb.stateChanged.connect(
-            partial(self.process_qcb, "Gui", "minimize_to_tray", self.minimize_to_tray_cb)
-        )
-        self.minimize_to_tray_cb.setChecked(gui_settings.minimize_to_tray)
-        # Disable the option if the system tray is unavailable on this platform
-        try:
-            if not QSystemTrayIcon.isSystemTrayAvailable():
-                self.minimize_to_tray_cb.setEnabled(False)
-                # Append availability note to the tooltip
-                note = " (disabled: system tray unavailable on this platform)"
-                self.minimize_to_tray_cb.setToolTip((minimize_to_tray_field_info.description or "") + note)
-        except (AttributeError, RuntimeError, TypeError):
-            logger.exception("Failed to query system tray availability for minimize-to-tray checkbox")
-        leftthird_layout.addWidget(minimize_to_tray_label, row_idx, 0)
-        leftthird_layout.addWidget(self.minimize_to_tray_cb, row_idx, 1)
-        row_idx += 1
+        self.tray_options = {}
+        for field, label in (("minimize_to_tray", "Minimize to tray"), ("close_to_tray", "Close to tray")):
+            checkbox = QCheckBox()
+            checkbox.setAccessibleName(label)
+            checkbox.setToolTip(settings.GuiSettings.model_fields[field].description or "")
+            checkbox.setChecked(getattr(gui_settings, field))
+            checkbox.setEnabled(QSystemTrayIcon.isSystemTrayAvailable())
+            checkbox.stateChanged.connect(partial(self.process_qcb, "Gui", field, checkbox))
+            self.tray_options[field] = checkbox
+            leftthird_layout.addWidget(QLabel(label), row_idx, 0)
+            leftthird_layout.addWidget(checkbox, row_idx, 1)
+            row_idx += 1
 
         # window position fields
         window_position_label: QLabel = QLabel("Window position")
@@ -1111,13 +1104,8 @@ class PoEMarcutGUI(QMainWindow):
                     self.toggle_always_on_top(desired=checkbox.isChecked())
                 except (AttributeError, RuntimeError, TypeError):
                     logger.exception("Failed to toggle always-on-top UI state immediately: %s")
-            # Apply immediate UI change for minimize-to-tray so the behavior
-            # takes effect without waiting for debounced persistence.
-            if category.lower() == "gui" and setting.lower() == "minimize_to_tray":
-                try:
-                    self.toggle_minimize_to_tray(desired=checkbox.isChecked())
-                except (AttributeError, RuntimeError, TypeError):
-                    logger.exception("Failed to toggle minimize-to-tray UI state immediately")
+            if category.lower() == "gui" and setting in self.tray_options:
+                self._sync_tray()
             self._schedule_persist_settings()
         except (AttributeError, TypeError, settings.ValidationError):
             logger.exception("Failed to set checkbox setting %s.%s", category, setting)
@@ -1307,9 +1295,10 @@ class PoEMarcutGUI(QMainWindow):
                 self.toggle_always_on_top(desired=bool(value))
             except (AttributeError, RuntimeError, TypeError):
                 logger.exception("Failed to toggle always-on-top from settings change: %s")
-        elif setting == "minimize_to_tray":
-            with QSignalBlocker(self.minimize_to_tray_cb):
-                self.minimize_to_tray_cb.setChecked(bool(value))
+        elif setting in self.tray_options:
+            with QSignalBlocker(self.tray_options[setting]):
+                self.tray_options[setting].setChecked(bool(value))
+            self._sync_tray()
 
     def _handle_currency_setting(self, setting: str, value: object) -> None:
         """Handle updates for currency-related settings.
@@ -1439,17 +1428,9 @@ class PoEMarcutGUI(QMainWindow):
             except Exception:
                 logger.exception("Failed to restore window from tray")
 
-        def _on_quit_triggered() -> None:
-            app = QApplication.instance()
-            if app is not None:
-                try:
-                    app.quit()
-                except Exception:
-                    logger.exception("Failed to quit application from tray menu")
-
         show_action.triggered.connect(_on_show_triggered)
         hotkeys_action.triggered.connect(self.toggle_hotkeys)
-        quit_action.triggered.connect(_on_quit_triggered)
+        quit_action.triggered.connect(self._quit)
 
         def _on_tray_activated(reason: QSystemTrayIcon.ActivationReason) -> None:
             # Restore on single-click or double-click depending on platform
@@ -1471,64 +1452,36 @@ class PoEMarcutGUI(QMainWindow):
         except (RuntimeError, OSError):
             logger.exception("Failed to show system tray icon")
 
-    def toggle_minimize_to_tray(self, *, desired: bool | None = None) -> None:
-        """Enable or disable minimize-to-tray behavior and manage the tray icon.
+    def _quit(self) -> None:
+        self._quitting = True
+        self.close()
 
-        If `desired` is None, the current cached settings are consulted.
-        """
-        if desired is not None:
-            enable = bool(desired)
-        else:
-            gui_settings = getattr(self, "_settings_cache", None)
-            if gui_settings is not None:
-                enable = bool(gui_settings.gui.minimize_to_tray)
-            else:
-                enable = bool(settings.settings_manager.settings.gui.minimize_to_tray)
-
-        if enable:
-            # Create tray icon if not already present
+    def _sync_tray(self) -> None:
+        if any(box.isChecked() for box in self.tray_options.values()):
             if self._tray_icon is None:
                 self._setup_tray_icon()
-        # Hide and remove tray icon if present
         elif self._tray_icon is not None:
-            try:
-                self._tray_icon.hide()
-            except (RuntimeError, OSError):
-                logger.exception("Failed to hide tray icon")
-            # clear references so icon/menu can be GC'd; ignore errors during cleanup
-            with contextlib.suppress(Exception):
-                self._tray_icon.setContextMenu(None)
+            self._tray_icon.hide()
+            self._tray_icon.deleteLater()
             self._tray_icon = None
             self._tray_menu = None
             self._tray_hotkeys_action = None
+            if not self.isVisible():
+                self.showNormal()
 
-    def changeEvent(self, event: QEvent) -> None:  # type: ignore[override]  # noqa: N802
-        """Handle window state changes to implement minimize-to-tray behavior."""
-        try:
-            if event is not None and event.type() == QEvent.Type.WindowStateChange:
-                # If the window was minimized and minimize-to-tray is enabled,
-                # hide the window and keep the app running with a tray icon.
-                minimized = bool(self.windowState() & Qt.WindowState.WindowMinimized)
-                gui_settings = getattr(self, "_settings_cache", None)
-                enabled = (
-                    bool(gui_settings.gui.minimize_to_tray)
-                    if gui_settings is not None
-                    else bool(settings.settings_manager.settings.gui.minimize_to_tray)
-                )
-                if minimized and enabled:
-                    # Ensure tray exists
-                    if self._tray_icon is None:
-                        self._setup_tray_icon()
-                    # Hide window instead of showing in taskbar
-                    try:
-                        self.hide()
-                    except Exception:
-                        logger.exception("Failed to hide window for minimize-to-tray")
-        except Exception:
-            logger.exception("Error during changeEvent handling")
-        # Always call base implementation
-        with contextlib.suppress(Exception):
-            super().changeEvent(event)  # type: ignore[misc]
+    def _hide_to_tray(self, option: str) -> bool:
+        if not self._tray_icon or not self._tray_icon.isVisible() or not QSystemTrayIcon.isSystemTrayAvailable():
+            return False
+        if not self.tray_options[option].isChecked():
+            return False
+        self.settings_window.hide()
+        self.hide()
+        return True
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        if event.type() == QEvent.Type.WindowStateChange and self.isMinimized():
+            self._hide_to_tray("minimize_to_tray")
+        super().changeEvent(event)
 
     def toggle_settings_window(self) -> None:
         """Toggle visibility of the settings window.
@@ -1593,6 +1546,12 @@ class PoEMarcutGUI(QMainWindow):
             None
 
         """
+        if not self._quitting and self._hide_to_tray("close_to_tray"):
+            if a0:
+                a0.ignore()
+            return
+        if self._persist_scheduled:
+            self._flush_cached_settings()
         try:
             if getattr(self, "settings_window", None) is not None:
                 # Close the secondary settings window if it's open

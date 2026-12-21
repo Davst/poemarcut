@@ -134,8 +134,9 @@ class GuiSettings(BaseModel):
     always_on_top: bool = Field(
         default=False, description="Whether the main window should always be on top of other windows"
     )
+    close_to_tray: bool = Field(default=True, description="Keep hotkeys active when closing the window.")
     minimize_to_tray: bool = Field(
-        default=False, description="Whether to minimize the application to the system tray instead of the taskbar"
+        default=True, description="Whether to minimize the application to the system tray instead of the taskbar"
     )
 
 
