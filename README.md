@@ -38,11 +38,13 @@ The timer starts when PoEMarcut pastes the price, even if you cancel the dialog.
 Completely [GGG TOS policy compliant](https://www.pathofexile.com/developer/docs#policy) and legal. The tool is a simple keyboard macro that only performs one 'server action' per key press, following the policy.
 You have to invoke each action of the tool on each item you want to reprice.
 
-## Installation / Running
+## Windows installer
 
-Download from [Github Releases](https://github.com/cdrg/poemarcut/releases/latest). Run `poemarcut.exe`.
+Download [PoEMarcut Setup](https://github.com/Davst/poemarcut/releases/latest/download/Davst.PoEMarcut-win-Setup.exe) for Windows x64. Close older copies before starting the installed app.
 
-Alternatively [run the source from the command line](https://github.com/cdrg/poemarcut#running-from-the-command-line) with python.
+The installed app checks this fork's stable GitHub releases at startup and every 16 hours. When a download finishes, choose **Restart to update** or quit to install it without reopening. Closing to the tray leaves the app running.
+
+The installer keeps settings and duplicate history in `%LOCALAPPDATA%\Davst.PoEMarcut.Data`. To keep your existing settings, quit the app and copy your old `settings.yaml` and `repriced-items.json` there.
 
 ## Settings
 Minimize and Close both send the app to the system tray by default. Change either option in GUI settings. Choose **Quit** from the tray menu to exit.
@@ -78,4 +80,8 @@ Recommend running with `poetry`, eg `poetry run python poemarcut_gui.py`
 8. `poetry run python poemarcut_gui.py` (or `poemarcut_cli.py`)
 
 ### Building
-Run `poetry run build`.
+Run `poetry run build` for the standalone executable.
+
+For the Windows installer, use a Windows x64 Python 3.12 environment in `.venv` with the project dependencies installed and a .NET 10 SDK. Run `./build-installer.ps1 -Version 0.7.1` in PowerShell. Use the same version in `pyproject.toml` and `src/poemarcut/__init__.py`.
+
+Publish the setup executable, full nupkg and `releases.win.json` together in a stable GitHub release. The installer uses Velopack and checks Davst/poemarcut only.

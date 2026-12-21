@@ -7,8 +7,8 @@ import requests
 
 from poemarcut import __version__
 
-GITHUB_RELEASE_URL = "https://github.com/cdrg/poemarcut/releases/latest"
-GITHUB_RELEASES_API_URL = "https://api.github.com/repos/cdrg/poemarcut/releases/latest"
+GITHUB_RELEASE_URL = "https://github.com/Davst/poemarcut/releases/latest"
+GITHUB_RELEASES_API_URL = "https://api.github.com/repos/Davst/poemarcut/releases/latest"
 
 logger = logging.getLogger(__name__)
 
@@ -82,3 +82,35 @@ def is_github_update_available() -> tuple[bool, str | None]:
     else:
         logger.info("Checked for update, none available.")
     return update_available, github_version
+
+
+# Only the installed build schedules replacements. Portable builds link to releases.
+installed = False
+
+
+def manager():
+    """Use public, stable releases from the fork."""
+    import velopack
+
+    return velopack.UpdateManager(velopack.GithubSource("https://github.com/Davst/poemarcut"))
+
+
+def download_update() -> str | None:
+    """Return a version only after Velopack has staged the full update."""
+    client = manager()
+    pending = client.get_update_pending_restart()
+    if pending:
+        return pending.Version
+    available = client.check_for_updates()
+    if available is None:
+        return None
+    client.download_updates(available)
+    return available.TargetFullRelease.Version
+
+
+def apply_on_exit(*, restart: bool) -> None:
+    """Let the updater wait for the UI process to release its files."""
+    client = manager()
+    pending = client.get_update_pending_restart()
+    if pending:
+        client.wait_exit_then_apply_updates(pending, silent=True, restart=restart)
