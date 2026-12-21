@@ -14,7 +14,7 @@ Instead, PoEMarcut does the math for you in quickly adjusting item prices downwa
 4. Press `F3` (default) to adjust the price text downward by 10% (default) and close the dialog.
    (F3 will change to the next-lowest configured currency when the current amount is 1 or max_discount is exceeded.)
 
-- Press `F1` before `F2` to copy the item for currency conversion or duplicate protection.
+- With duplicate protection off, press `F1` before `F2` if you want to copy the item for currency conversion.
    
 Press `F6` (default) to disable hotkeys if desired. Hotkeys can be toggled from the GUI.
 
@@ -28,9 +28,9 @@ A list of currency conversions is also displayed per current poe.ninja economy d
 
 ### Prevent duplicate discounts
 
-To avoid discounting the same item twice, turn on **Prevent duplicates** in Logic settings. Press `F1` to copy each item, then use `F2` and `F3` as usual.
+To avoid discounting the same item twice, turn on **Prevent duplicates** in Logic settings. Use `F2` and `F3` as usual. `F2` copies the item and checks for a match before opening the price dialog.
 
-If you lower an item from 100 to 90 chaos, PoEMarcut skips matching items at 90 chaos. You can still discount another copy at 100. If a separate item has the same rolls and price, use `Shift+F1` to allow one discount.
+If you lower an item from 100 to 90 chaos, PoEMarcut skips matching items at 90 chaos. You can still discount another copy at 100. If a separate item has the same rolls and price, use `Shift+F2` to allow one discount.
 
 The timer starts when PoEMarcut pastes the price, even if you cancel the dialog. It runs for 5 minutes by default and keeps counting while the app is closed. You can set it to any value from 1 to 60 minutes. PoEMarcut saves only item fingerprints and timestamps in `repriced-items.json` beside `settings.yaml`.
 

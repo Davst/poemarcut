@@ -72,6 +72,7 @@ def test_identical_items_at_original_price_are_allowed():
 @pytest.mark.parametrize(
     ("binding", "copy_key", "shifted_key"),
     [
+        ("f1", None, Key.f2),
         ("f1", Key.f1, Key.f1),
         ("f7", Key.f7, Key.f7),
         ("g", KeyCode.from_char("g"), KeyCode.from_char("G")),
@@ -98,27 +99,54 @@ def test_guarded_listener(monkeypatch, binding, copy_key, shifted_key):
     press = listener.call_args.kwargs["on_press"]
     release = listener.call_args.kwargs["on_release"]
     item = "Item Class: Rings\nRarity: Unique\nExample\nGold Ring\n--------\nNote: ~price {} chaos"
-    clip.paste.side_effect = [item.format(100), "100", item.format(90), item.format(90), "90"]
-    release(Key.f2)
+    monkeypatch.setattr(kb, "_clipboard_sequence", MagicMock(side_effect=range(30)))
     release(Key.f3)
     mouse.hotkey.assert_not_called()
-    release(copy_key)
+    clip.paste.return_value = item.format(100)
+    if copy_key:
+        release(copy_key)
     release(Key.f2)
     release(Key.f2)
+    clip.paste.return_value = "100"
     release(Key.f3)
-    release(Key.f2)
-    release(Key.f3)
-    release(copy_key)
+    clip.paste.return_value = item.format(90)
+    if copy_key:
+        release(copy_key)
     release(Key.f2)
     release(Key.f3)
     assert mouse.rightClick.call_count == 1
     clip.copy.assert_called_once_with("90")
-    assert f"Shift+{binding.upper()}" in notice.call_args.args[0]
+    assert "Shift+F2" in notice.call_args.args[0]
     press(Key.shift_l)
     release(shifted_key)
+    assert mouse.rightClick.call_count == 1
     release(Key.shift_l)
-    release(Key.f2)
+    if copy_key:
+        release(Key.f2)
+    assert mouse.rightClick.call_count == 2
+    clip.paste.return_value = "90"
     release(Key.f3)
     release(Key.f3)
     clip.copy.assert_called_with("81")
     assert clip.copy.call_count == 2
+    clip.paste.return_value = item.format(81)
+    release(Key.f2)
+    assert mouse.rightClick.call_count == 2
+
+
+def test_failed_copy_cannot_open_from_stale_clipboard(monkeypatch):
+    manager = MagicMock()
+    manager.settings = kb.settings.PoEMSettings(keys={}, logic={}, gui={}, currency={})
+    manager.settings.logic.duplicate_protection = True
+    monkeypatch.setattr(kb.settings, "settings_manager", manager)
+    monkeypatch.setattr(kb, "_guard", kb.DuplicateGuard())
+    monkeypatch.setattr(kb, "is_poe_game_window", lambda: True)
+    monkeypatch.setattr(kb, "_clipboard_sequence", lambda: 10)
+    actions = MagicMock()
+    for module in ("pyperclip", "pyautogui", "pydirectinput"):
+        monkeypatch.setattr(kb, module, actions)
+    kb.on_release(Key.f2)
+    kb.on_release(Key.f3)
+    actions.hotkey.assert_called_once_with("ctrl", "c")
+    actions.paste.assert_not_called()
+    actions.rightClick.assert_not_called()
