@@ -81,3 +81,26 @@ def test_capture_failure_blocks_action(monkeypatch):
     monkeypatch.setattr(merchant.ctypes, "windll", MagicMock(), raising=False)
     monkeypatch.setattr(merchant, "_capture_header", MagicMock(side_effect=OSError))
     assert not merchant.merchant_visible()
+
+
+def test_capture_uses_desktop_coordinates_on_another_monitor(monkeypatch):
+    windows = MagicMock()
+    monkeypatch.setattr(merchant.ctypes, "windll", windows, raising=False)
+
+    def client_rect(hwnd, rect):
+        rect._obj.bottom = 1440
+        return True
+
+    def to_screen(hwnd, point):
+        point._obj.x -= 3440
+        point._obj.y += 50
+        return True
+
+    user = windows.user32
+    user.GetClientRect.side_effect = client_rect
+    user.ClientToScreen.side_effect = to_screen
+    windows.gdi32.BitBlt.return_value = False
+    assert merchant._capture_header(123).isNull()
+    user.GetDC.assert_called_once_with(None)
+    user.ReleaseDC.assert_called_once_with(None, user.GetDC.return_value)
+    assert windows.gdi32.BitBlt.call_args.args[3:8] == (180, 36, user.GetDC.return_value, -3086, 126)

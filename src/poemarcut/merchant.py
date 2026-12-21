@@ -40,12 +40,16 @@ def _capture_header(hwnd: int) -> QImage:
     if not user.GetClientRect(hwnd, ctypes.byref(rect)) or rect.bottom <= 0:
         return QImage()
     x, y, width, height = (round(value * rect.bottom / 1440) for value in _HEADER)
+    origin = wintypes.POINT(x, y)
+    if not user.ClientToScreen(hwnd, ctypes.byref(origin)):
+        return QImage()
 
     with ExitStack() as cleanup:
-        source = user.GetDC(hwnd)
+        # A GPU-rendered game can return black pixels from its window DC.
+        source = user.GetDC(None)
         if not source:
             return QImage()
-        cleanup.callback(user.ReleaseDC, hwnd, source)
+        cleanup.callback(user.ReleaseDC, None, source)
         target = gdi.CreateCompatibleDC(source)
         if not target:
             return QImage()
@@ -57,7 +61,7 @@ def _capture_header(hwnd: int) -> QImage:
         previous = gdi.SelectObject(target, bitmap)
         if not previous:
             return QImage()
-        copied = gdi.BitBlt(target, 0, 0, width, height, source, x, y, 0x00CC0020)  # SRCCOPY
+        copied = gdi.BitBlt(target, 0, 0, width, height, source, origin.x, origin.y, 0x00CC0020)  # SRCCOPY
         gdi.SelectObject(target, previous)
         return QImage.fromHBITMAP(ctypes.c_uint32(bitmap).value) if copied else QImage()
 
