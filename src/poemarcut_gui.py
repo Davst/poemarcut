@@ -234,6 +234,11 @@ class PoEMarcutGUI(QMainWindow):
         self._tray_menu: QMenu | None = None
         self._tray_hotkeys_action: QAction | None = None
         self._deferred_startup_scheduled = False
+        self.restart_requested = False
+        self._update_ready = False
+        self._update_lock = threading.Lock()
+        self._update_timer = QTimer(self)
+        self._update_timer.timeout.connect(self._start_update_check)
 
         self.init_ui()
 
@@ -271,7 +276,9 @@ class PoEMarcutGUI(QMainWindow):
         self.currency_header.setStyleSheet(poe_header_style)
         main_layout.addWidget(self.currency_header, 0, 0, 1, 1)
 
-        self.github_update_label: QLabel = QLabel(f"v{__version__}")
+        version = update.manager().get_current_version() if update.installed else __version__
+        self.github_update_label = QLabel(f"v{version}")
+        self.github_update_label.linkActivated.connect(self._restart_for_update)
         main_layout.addWidget(self.github_update_label, 1, 2, 1, 1)
 
         league_widget: QWidget = QWidget()
@@ -367,12 +374,20 @@ class PoEMarcutGUI(QMainWindow):
         if self._deferred_startup_scheduled:
             return
         self._deferred_startup_scheduled = True
-        QTimer.singleShot(0, _close_pyinstaller_splash)
+        if not update.installed:
+            QTimer.singleShot(0, _close_pyinstaller_splash)
         QTimer.singleShot(0, self._run_deferred_startup)
 
     def _run_deferred_startup(self) -> None:
         """Refresh market data and check for updates after the first display."""
         self.populate_currency_mappings()
+        self._start_update_check()
+        if update.installed:
+            self._update_timer.start(16 * 60 * 60 * 1000)
+
+    def _start_update_check(self) -> None:
+        if self._update_ready or self._update_lock.locked():
+            return
         try:
             threading.Thread(target=self._check_github_update, daemon=True).start()
         except (RuntimeError, TypeError):
@@ -1413,6 +1428,10 @@ class PoEMarcutGUI(QMainWindow):
         menu.addAction(show_action)
         menu.addAction(hotkeys_action)
         menu.addSeparator()
+        if update.installed:
+            self._restart_action = menu.addAction("Restart to update")
+            self._restart_action.setVisible(self._update_ready)
+            self._restart_action.triggered.connect(self._restart_for_update)
         menu.addAction(quit_action)
 
         tray = QSystemTrayIcon(icon, self)
@@ -2156,49 +2175,37 @@ class PoEMarcutGUI(QMainWindow):
             logger.exception("Failed to persist active game/league from league_combo selection")
 
     def _check_github_update(self) -> None:
-        """Check for update in background and update label if needed.
+        with self._update_lock:
+            try:
+                if update.installed:
+                    version = update.download_update()
+                else:
+                    available, latest = update.is_github_update_available()
+                    version = latest if available else None
+                if version:
+                    self.github_update_ready.emit(version)
+            except Exception:
+                logger.exception("Could not check for or download an update")
 
-        Returns:
-            None
-
-        """
-        try:
-            available, _ver = update.is_github_update_available()
-        except (OSError, RuntimeError):
-            logger.exception("Failed to check github update availability")
-            return
-        # Emit a signal so the GUI thread updates the label safely
-        try:
-            # Emit only the version string (or None). Non-None means update available.
-            self.github_update_ready.emit(_ver if available else None)
-        except (RuntimeError, TypeError):
-            logger.exception("Failed to emit github_update_ready signal")
+    def _restart_for_update(self) -> None:
+        if self._update_ready:
+            self.restart_requested = True
+            self._quit()
 
     def _on_github_update_ready(self, ver: str | None) -> None:
-        """Slot invoked on the GUI thread when github update check completes.
-
-        `ver` is the latest version string if an update is available, or `None` otherwise.
-
-        Args:
-            ver (str | None): Latest version string if update available, else `None`.
-
-        Returns:
-            None
-
-        """
-        try:
-            if ver is not None:
-                # Make the label an external link to the releases page so clicks open the browser
-                self.github_update_label.setText(f'<a href="{update.GITHUB_RELEASE_URL}">🔔Update {ver} available!</a>')
-                self.github_update_label.setToolTip("Click to open the releases page on GitHub")
-                # Allow QLabel to open external links directly; suppress if attribute missing
-                with contextlib.suppress(Exception):
-                    self.github_update_label.setOpenExternalLinks(True)
-                # Show pointing-hand cursor to indicate clickability; suppress failures
-                with contextlib.suppress(Exception):
-                    self.github_update_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        except (AttributeError, TypeError, RuntimeError, ValueError):
-            logger.exception("Failed to update github_update_label in _on_github_update_ready")
+        if not ver:
+            return
+        if update.installed:
+            self._update_ready = True
+            self._update_timer.stop()
+            self.github_update_label.setText('<a href="restart">Restart to update</a>')
+            self.github_update_label.setToolTip(f"Version {ver} will install when you quit.")
+            if self._tray_icon:
+                self._restart_action.setVisible(True)
+                self._tray_icon.setToolTip(f"PoEMarcut {ver} will install on exit")
+        else:
+            self.github_update_label.setOpenExternalLinks(True)
+            self.github_update_label.setText(f'<a href="{update.GITHUB_RELEASE_URL}">Update available</a>')
 
     def add_poe1_currency(self) -> None:
         """Add a PoE1 currency from the input box to settings, then update UI list from settings.
@@ -2476,7 +2483,8 @@ class KeyOrKeyCodeValidator(QValidator):
         return (QValidator.State.Acceptable, a0, a1)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Start the desktop application."""
     stream_handler = logging.StreamHandler()  # log to console
     stream_handler.setLevel(logging.WARNING)
     file_handler = RotatingFileHandler(
@@ -2497,4 +2505,15 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = PoEMarcutGUI()
     window.show()
-    sys.exit(app.exec())
+    exit_code = app.exec()
+    keyboard.stop_listener()
+    if update.installed:
+        try:
+            update.apply_on_exit(restart=window.restart_requested)
+        except Exception:
+            logger.exception("Update could not be scheduled. Velopack will retry on startup.")
+    sys.exit(exit_code)
+
+
+if __name__ == "__main__":
+    main()

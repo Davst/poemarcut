@@ -226,7 +226,7 @@ def main() -> int:  # noqa: C901, PLR0915
         update_available, github_version = update.is_github_update_available()
         if update_available and github_version:
             print(
-                f"{BOLD}A newer version of PoEMarcut is available{RESET} at https://github.com/cdrg/poemarcut: {github_version} (you have {__version__})"
+                f"{BOLD}A newer version of PoEMarcut is available{RESET} at https://github.com/Davst/poemarcut: {github_version} (you have {__version__})"
             )
 
     _print_currency_suggestions(discount_percent=settings_man.settings.logic.discount_percent)
