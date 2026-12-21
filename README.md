@@ -16,7 +16,7 @@ Instead, PoEMarcut does the math for you in quickly adjusting item prices downwa
 
 - With duplicate protection off, press `F1` before `F2` if you want to copy the item for currency conversion.
    
-Press `F6` (default) to disable hotkeys if desired. Hotkeys can be toggled from the GUI.
+Press `F6` by default to pause or resume pricing in the GUI. In the CLI, this key exits the program.
 
 On Windows, turn on **Merchant only** in Logic settings to limit pricing hotkeys to the English Merchant panel. PoEMarcut checks the title when you press a pricing key. If the title is hidden or unreadable, it skips the action. The stop key still works anywhere in the game.
 

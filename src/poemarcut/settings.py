@@ -50,7 +50,7 @@ class KeySettings(BaseModel):
         description="Copies the old price, calculates new, and pastes new price into the dialog (and optionally presses 'enter')",
     )
     enter_key: str = Field(default="f4", description="'Enter' key confirms the new price in the dialog")
-    stop_key: str = Field(default="f6", description="Stop listening for hotkeys until re-enabled")
+    stop_key: str = Field(default="f6", description="Pause or resume pricing hotkeys in the GUI. Exit in the CLI.")
 
     @field_validator("copyitem_key", "rightclick_key", "calcprice_key", "enter_key", "stop_key")
     @classmethod

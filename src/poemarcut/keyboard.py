@@ -129,12 +129,22 @@ class KeyboardListenerManager:
         """
         self._lock = Lock()
         self._listener: Listener | None = None
+        self.paused = False
+
+    def toggle(self) -> bool:
+        """Pause or resume pricing, keeping the toggle key available."""
+        global _last_price, _last_type
+        with _state_lock:
+            _guard.clear_copy()
+            self.paused = not self.paused
+            _last_price, _last_type = None, None
+            return not self.paused
 
     def start(
         self,
         *,
         blocking: bool = True,
-        on_stop: Callable[[], None] | None = None,
+        on_toggle: Callable[[bool], None] | None = None,
         notify: Callable[[str], None] | None = None,
     ) -> Listener | None:
         """Start and track a `pynput` Listener with the provided parameters.
@@ -168,7 +178,7 @@ class KeyboardListenerManager:
                 if not shifts and deferred is not None:
                     key, deferred = deferred, None
                     force = True
-            elif shifts and settings.settings_manager.settings.logic.duplicate_protection:
+            elif not self.paused and shifts and settings.settings_manager.settings.logic.duplicate_protection:
                 # Wait for Shift release so PoE receives plain Ctrl+C.
                 keys = settings.settings_manager.settings.keys
                 for name in (keys.copyitem_key, keys.rightclick_key):
@@ -181,12 +191,13 @@ class KeyboardListenerManager:
                         if binding_matches(candidate, binding) and is_poe_game_window():
                             deferred = candidate
                             return True
-            should_continue = on_release(key=key, force=force, notify=notify)
-            if not should_continue and on_stop is not None:
-                # Let on_stop exceptions propagate so they're visible to callers.
-                on_stop()
-            return should_continue
+            if not on_release(key=key, paused=self.paused, force=force, notify=notify):
+                if on_toggle is None:
+                    return False  # The CLI uses the stop key to exit.
+                on_toggle(self.toggle())
+            return True
 
+        self.paused = False
         listener = Listener(on_press=_on_press, on_release=_on_release)  # type: ignore[arg-type]
 
         with self._lock:
@@ -246,15 +257,15 @@ _listener_manager = KeyboardListenerManager()
 def start_listener(
     *,
     blocking: bool = True,
-    on_stop: Callable[[], None] | None = None,
+    on_toggle: Callable[[bool], None] | None = None,
     notify: Callable[[str], None] | None = None,
 ) -> Listener | None:
     """Start the keyboard listener.
 
     Args:
         blocking (bool): Whether to block the main thread with the listener. If False, the listener will run in a separate thread.
-        on_stop (Callable[[], None] | None): Optional callback invoked when
-            the listener stops itself by handling the configured stop key.
+        on_toggle: Receive the new enabled state in the GUI.
+            Without a callback the stop key exits the listener.
 
     Returns:
         Listener | None: The started Listener when `blocking` is False, otherwise None.
@@ -264,9 +275,14 @@ def start_listener(
     # storing and stopping the active Listener instance.
     return _listener_manager.start(
         blocking=blocking,
-        on_stop=on_stop,
+        on_toggle=on_toggle,
         notify=notify,
     )
+
+
+def toggle_pricing() -> bool:
+    """Toggle pricing from the GUI or tray menu."""
+    return _listener_manager.toggle()
 
 
 def stop_listener() -> None:
@@ -285,6 +301,7 @@ def stop_listener() -> None:
 def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
     key: Key | KeyCode | None,
     *,
+    paused: bool = False,
     force: bool = False,
     notify: Callable[[str], None] | None = None,
 ) -> bool:
@@ -292,6 +309,7 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
 
     Args:
         key (Key | KeyCode | None): The released key.
+        paused: Ignore all bindings except the stop key.
         force: Allow this copy to bypass a recent match.
         notify: Show a brief message without taking focus.
 
@@ -359,6 +377,12 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
             with _parsed_keys_lock:
                 return _parsed_keys.get(name)
 
+        stop_key = _get_binding("stop_key")
+        if stop_key and binding_matches(key, stop_key):
+            return False
+        if paused:
+            return True
+
         copyitem_key = _get_binding("copyitem_key")
         rightclick_key = _get_binding("rightclick_key")
         calcprice_key = _get_binding("calcprice_key")
@@ -367,11 +391,10 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
             pricing_keys = (copyitem_key, rightclick_key, calcprice_key, enter_key)
             pricing_key = any(binding and binding_matches(key, binding) for binding in pricing_keys)
             if pricing_key and not merchant_visible():
+                _guard.clear_copy()
                 with _state_lock:
                     _last_price, _last_type = None, None
                 return True
-
-        stop_key = _get_binding("stop_key")
 
         protected = settings_manager.settings.logic.duplicate_protection
 
@@ -672,18 +695,11 @@ def on_release(  # noqa: C901, PLR0911, PLR0912, PLR0915
             enter_key is not None
             and isinstance(key, (Key, KeyCode))
             and binding_matches(event_key=key, binding=enter_key)
+            and not enter_after_calcprice
+            and (not protected or _guard.confirm)
         ):
-            if not enter_after_calcprice and (not protected or _guard.confirm):
-                _guard.confirm = False
-                # Press enter to confirm new price
-                pyautogui.press("enter")
-        elif (
-            stop_key is not None
-            and isinstance(key, (Key, KeyCode))
-            and binding_matches(event_key=key, binding=stop_key)
-        ):
-            logger.info("Stop key pressed, stopping listener.")
-            return False
+            _guard.confirm = False
+            pyautogui.press("enter")
 
     except (
         OSError,
