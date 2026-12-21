@@ -18,7 +18,7 @@ Instead, PoEMarcut does the math for you in quickly adjusting item prices downwa
    
 Press `F6` by default to pause or resume pricing in the GUI. In the CLI, this key exits the program.
 
-On Windows, turn on **Merchant only** in Logic settings to limit pricing hotkeys to the English Merchant panel. PoEMarcut checks the title when you press a pricing key. If the title is hidden or unreadable, it skips the action. The stop key still works anywhere in the game.
+On Windows, turn on **Merchant only** in Logic settings to limit pricing hotkeys to the English Merchant panel. PoEMarcut checks the title when you press a pricing key. If the title is hidden or unreadable, it skips the action. You can still pause or resume pricing anywhere in the game.
 
 The new price is always rounded down (decimal is truncated), to ensure the price is always reduced, even when the existing price is `2` (which will become `1` unless configured otherwise).
 
@@ -35,10 +35,6 @@ To avoid discounting the same item twice, turn on **Prevent duplicates** in Logi
 If you lower an item from 100 to 90 chaos, PoEMarcut skips matching items at 90 chaos. You can still discount another copy at 100. If a separate item has the same rolls and price, use `Shift+F2` to allow one discount.
 
 The timer starts when PoEMarcut pastes the price, even if you cancel the dialog. It runs for 5 minutes by default and keeps counting while the app is closed. You can set it to any value from 1 to 60 minutes. PoEMarcut saves only item fingerprints and timestamps in `repriced-items.json` beside `settings.yaml`.
-
-## GGG TOS Compliance
-Completely [GGG TOS policy compliant](https://www.pathofexile.com/developer/docs#policy) and legal. The tool is a simple keyboard macro that only performs one 'server action' per key press, following the policy.
-You have to invoke each action of the tool on each item you want to reprice.
 
 ## Windows installer
 

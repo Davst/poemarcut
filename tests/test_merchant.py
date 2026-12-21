@@ -83,6 +83,30 @@ def test_capture_failure_blocks_action(monkeypatch):
     assert not merchant.merchant_visible()
 
 
+def test_rebound_toggle_works_without_merchant_and_respects_focus(monkeypatch, pricing):
+    actions, visible = pricing
+    keyboard.settings.settings_manager.settings.keys.stop_key = "f7"
+    listener = MagicMock()
+    monkeypatch.setattr(keyboard, "Listener", listener)
+    states = []
+    manager = keyboard.KeyboardListenerManager()
+    manager.start(blocking=False, on_toggle=states.append)
+    release = listener.call_args.kwargs["on_release"]
+    assert release(Key.f7)
+    assert states == [False]
+    assert release(Key.f2)
+    visible.assert_not_called()
+    monkeypatch.setattr(keyboard, "is_poe_game_window", lambda: False)
+    assert release(Key.f7)
+    assert states == [False]
+    monkeypatch.setattr(keyboard, "is_poe_game_window", lambda: True)
+    assert release(Key.f7)
+    assert states == [False, True]
+    visible.return_value = True
+    assert release(Key.f2)
+    actions.rightClick.assert_called_once_with()
+
+
 def test_capture_uses_desktop_coordinates_on_another_monitor(monkeypatch):
     windows = MagicMock()
     monkeypatch.setattr(merchant.ctypes, "windll", windows, raising=False)
